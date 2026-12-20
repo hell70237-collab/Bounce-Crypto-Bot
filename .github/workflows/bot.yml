@@ -1,0 +1,55 @@
+name: bounce-bot
+
+on:
+  schedule:
+    # All times are UTC. A signal appears when a 15-minute candle finishes, so the bot looks every 15 minutes.
+    # (GitHub often runs scheduled jobs a few minutes late. The bot accepts a signal up to 30 minutes old.)
+    - cron: "2,17,32,47 * * * *"
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "What to do"
+        type: choice
+        default: test
+        options: [test, testtrade, signal, diag, run, report, close]
+      coin:
+        description: "Which coin: all, btc, eth, sol"
+        type: string
+        default: all
+
+permissions:
+  contents: write                 # to save state.json, trades.csv and shadow_trades.csv
+
+concurrency:
+  group: bounce-bot                 # never two runs at the same time
+  cancel-in-progress: false
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run bot
+        env:
+          DERIBIT_CLIENT_ID: ${{ secrets.DERIBIT_CLIENT_ID }}
+          DERIBIT_CLIENT_SECRET: ${{ secrets.DERIBIT_CLIENT_SECRET }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TRADE_USD: ${{ vars.TRADE_USD }}
+          MAX_TOTAL_LOSS_USD: ${{ vars.MAX_TOTAL_LOSS_USD }}
+          MAX_ENTRY_DELAY_MIN: ${{ vars.MAX_ENTRY_DELAY_MIN }}
+          HOLD_HOURS: ${{ vars.HOLD_HOURS }}
+          Z_MIN: ${{ vars.Z_MIN }}
+          TRADING_ENABLED: ${{ vars.TRADING_ENABLED }}
+          STRATEGIES: ${{ vars.STRATEGIES }}
+          BOT_NAME: ${{ vars.BOT_NAME }}
+          BOT_COMMAND: ${{ inputs.command || 'run' }}
+          BOT_COIN: ${{ inputs.coin || 'all' }}
+        run: python3 bot.py "$BOT_COMMAND" "$BOT_COIN"
+      - name: Save state
+        if: always()
+        run: |
+          git config user.name "bounce-bot"
+          git config user.email "bounce-bot@users.noreply.github.com"
+          for f in state.json trades.csv shadow_trades.csv; do if [ -f "$f" ]; then git add "$f"; fi; done
+          git diff --cached --quiet || { git commit -m "bot state" && git pull --rebase && git push; }
