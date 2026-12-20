@@ -1,0 +1,42 @@
+{
+  "last_daily": "",
+  "last_shadow": "2026-12-20T13:54:14.628465+00:00",
+  "last_weekly": "",
+  "shadow": {
+    "seen": [],
+    "start": "2026-12-20T13:54:14.628465+00:00"
+  },
+  "strategies": {
+    "btc": {
+      "alerts": {
+        "source": "2026-12-20"
+      },
+      "closed": 0,
+      "last_checked": "",
+      "total_pnl": 0.0,
+      "trade": null,
+      "wins": 0
+    },
+    "eth": {
+      "alerts": {
+        "source": "2026-12-20"
+      },
+      "closed": 0,
+      "last_checked": "",
+      "total_pnl": 0.0,
+      "trade": null,
+      "wins": 0
+    },
+    "sol": {
+      "alerts": {
+        "source": "2026-12-20"
+      },
+      "closed": 0,
+      "last_checked": "",
+      "total_pnl": 0.0,
+      "trade": null,
+      "wins": 0
+    }
+  },
+  "version": 1
+}
