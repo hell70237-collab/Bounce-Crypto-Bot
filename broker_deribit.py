@@ -17,6 +17,11 @@ from decimal import Decimal, ROUND_HALF_UP
 
 TRADE_API = "https://test.deribit.com/api/v2"          # testnet only, on purpose
 REAL_DATA_API = "https://www.deribit.com/api/v2"       # public candles only, never gets your key
+BINANCE_DATA = "https://data-api.binance.vision/api/v3/klines"        # Binance public market-data host (no key, no login)
+COINBASE_DATA = "https://api.exchange.coinbase.com/products/{}/candles"   # Coinbase public candles (no key)
+SYMBOLS = {"BTC": {"Binance": "BTCUSDT", "Coinbase": "BTC-USD"},     # same coins the bot trades on Deribit testnet
+           "ETH": {"Binance": "ETHUSDT", "Coinbase": "ETH-USD"},
+           "SOL": {"Binance": "SOLUSDT", "Coinbase": "SOL-USD"}}
 STABLE = ("USDC", "USDT", "USD")
 
 
@@ -71,6 +76,7 @@ class Deribit:
                          "client_id": cid.strip(), "client_secret": secret.strip()})["access_token"]
         self._info = {}
         self.data_source = "real market"
+        self.source_notes = []        # why a candle source failed (shown by the test command)
 
     def private(self, method, retry=True, **params):
         return rpc(TRADE_API, "private/" + method, params, self.token, retry)
@@ -143,14 +149,90 @@ class Deribit:
             start = stop
         return [(t,) + v for t, v in sorted(out.items())]
 
+    def _get_json(self, url, tries=3):
+        """Plain public GET (no key sent). Retries on temporary errors."""
+        last = None
+        for i in range(tries):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "bounce-bot/1.0 (paper trading)", "Accept": "application/json"})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    return json.loads(r.read().decode())
+            except urllib.error.HTTPError as e:
+                last = f"HTTP {e.code}"
+                if e.code in (403, 404, 418, 451):          # blocked or wrong address: retrying will not help
+                    break
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                last = f"{type(e).__name__}: {str(e)[:80]}"
+            time.sleep(1.5 * (i + 1))
+        raise ApiError(0, f"{url.split('?')[0]} -> {last}")
+
+    @staticmethod
+    def _sane(o, h, l, c):
+        return min(o, h, l, c) > 0 and h >= max(o, c, l) * 0.999999 and l <= min(o, c, h) * 1.000001
+
+    def _binance(self, symbol, start, end):
+        out, cur = {}, start
+        while cur < end:
+            rows = self._get_json(f"{BINANCE_DATA}?symbol={symbol}&interval=15m&startTime={ms(cur)}&endTime={ms(end)}&limit=1000")
+            if not isinstance(rows, list):
+                raise ApiError(0, f"Binance unexpected reply: {str(rows)[:120]}")
+            if not rows:
+                break
+            for r in rows:
+                t = float(r[0])
+                t = t / 1e6 if t > 1e14 else t / 1e3                    # milliseconds (or microseconds) to seconds
+                o, h, l, c = float(r[1]), float(r[2]), float(r[3]), float(r[4])
+                if self._sane(o, h, l, c):
+                    out[datetime.fromtimestamp(t, timezone.utc)] = (o, h, l, c)
+            nxt = datetime.fromtimestamp(float(rows[-1][0]) / (1e6 if float(rows[-1][0]) > 1e14 else 1e3), timezone.utc) + timedelta(minutes=15)
+            if nxt <= cur:
+                break
+            cur = nxt
+        return [(t,) + v for t, v in sorted(out.items())]
+
+    def _coinbase(self, product, start, end):
+        out, cur = {}, start
+        iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%SZ")
+        while cur < end:
+            stop = min(cur + timedelta(minutes=15 * 250), end)
+            rows = self._get_json(COINBASE_DATA.format(product) + f"?granularity=900&start={iso(cur)}&end={iso(stop)}")
+            if not isinstance(rows, list):
+                raise ApiError(0, f"Coinbase unexpected reply: {str(rows)[:120]}")
+            for r in rows:                                             # [time, low, high, open, close, volume]
+                o, h, l, c = float(r[3]), float(r[2]), float(r[1]), float(r[4])
+                if self._sane(o, h, l, c):
+                    out[datetime.fromtimestamp(float(r[0]), timezone.utc)] = (o, h, l, c)
+            cur = stop
+        return [(t,) + v for t, v in sorted(out.items())]
+
     def ohlc(self, inst, start, end):
-        """15-minute candles (time, open, high, low, close). Real-market data first; testnet only if unreachable."""
+        """15-minute candles (time, open, high, low, close) from the REAL market, never from testnet if avoidable.
+        Order: Binance public data, Coinbase public data, Deribit real site. Testnet candles are the last resort (the bot
+        refuses to trade on them). Why each source failed is kept in self.source_notes."""
+        coin = inst.replace("_", "-").split("-")[0]
+        self.source_notes = []
+        for name, fn in (("Binance", self._binance), ("Coinbase", self._coinbase)):
+            sym = SYMBOLS.get(coin, {}).get(name)
+            if not sym:
+                continue
+            try:
+                bars = fn(sym, start, end)
+                if bars:
+                    self.data_source = f"real market ({name})"
+                    return bars
+                self.source_notes.append(f"{name}: no candles returned")
+            except (ApiError, OSError, KeyError, ValueError, IndexError, TypeError) as e:
+                self.source_notes.append(f"{name}: {str(e)[:140]}")
         try:
             bars = self._ohlc(REAL_DATA_API, inst, start, end)
-            self.data_source = "real market"
-        except (ApiError, OSError, KeyError, ValueError):
-            bars = self._ohlc(TRADE_API, inst, start, end)
-            self.data_source = "TESTNET (real market data unreachable)"
+            if bars:
+                self.data_source = "real market (Deribit)"
+                return bars
+            self.source_notes.append("Deribit: no candles returned")
+        except (ApiError, OSError, KeyError, ValueError) as e:
+            self.source_notes.append(f"Deribit: {str(e)[:140]}")
+        bars = self._ohlc(TRADE_API, inst, start, end)
+        self.data_source = "TESTNET (real market data unreachable)"
         return bars
 
     # ---- account ----
