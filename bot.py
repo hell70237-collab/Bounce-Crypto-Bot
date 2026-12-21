@@ -40,7 +40,7 @@ ONLY = env("STRATEGIES", "all")
 STATE = Path(env("STATE_FILE", "state.json"))
 TRADES = Path(env("TRADES_FILE", "trades.csv"))
 SHADOW = Path(env("SHADOW_FILE", "shadow_trades.csv"))
-BOT_NAME = env("BOT_NAME", "Sakana_Kutetsu")
+BOT_NAME = env("BOT_NAME", "Michael He")
 TEST_START = env("TEST_START", "")                      # optional YYYY-MM-DD: day the paper test began (default: first closed trade)
 PASS_12M, DROP_12M, PASS_24M, DD_LIMIT, ONE_TRADE_LIMIT = 30.0, 0.0, 45.0, -48.0, -20.0   # per $100 trade, see README
 HOLD_BARS = int(round(HOLD_HOURS * 3600 / S.BAR))
@@ -342,8 +342,8 @@ def maybe_enter(api, st, ss, now):
         once(ss, "stale", now, f"{st.label}: candle data is not up to date (last candle "
                                f"{bars[-1][0]:%H:%M} UTC). Will retry next run." if bars else f"{st.label}: no candle data.")
         return
-    if api.data_source != "real market":
-        once(ss, "source", now, f"{st.label}: real-market candles are unreachable (got {api.data_source}). Not trading on those.")
+    if not api.data_source.startswith("real market"):
+        once(ss, "source", now, f"{st.label}: real-market candles are unreachable (got {api.data_source}). Not trading on those. Reasons: " + " | ".join(getattr(api, "source_notes", [])))
         return
     usable, late = S.events(bars, now, after, MAX_DELAY_MIN, Z_MIN)
     if usable is None:
@@ -424,7 +424,7 @@ def shadow_update(api, state, now):
         if not api.exists(st.instrument):
             continue
         bars = api.ohlc(st.instrument, start - timedelta(days=9), now)
-        if api.data_source != "real market":
+        if not api.data_source.startswith("real market"):
             return
         bars = [b for b in bars if b[0] + timedelta(seconds=S.BAR) <= now]
         for name, hold in VARIANTS.items():
@@ -599,6 +599,10 @@ def run_commands(cmd, chosen, now):
                 lines.append(f"✅ {st.label}: {len(bars)} candles from {api.data_source}, last {bars[-1][0]:%m-%d %H:%M} UTC, "
                              f"{holes} holes in the last 12 days" + ("" if holes < 20 else " ⚠️ many holes: signals may be skipped")
                              if bars else f"⚠️ {st.label}: no candles")
+                if getattr(api, "source_notes", []):
+                    lines.append("   candle sources that failed: " + " | ".join(getattr(api, "source_notes", [])))
+                if not api.data_source.startswith("real market"):
+                    lines.append(f"   ⚠️ {st.label}: only TESTNET candles reachable, so the bot will NOT trade this coin")
             funds = []
             for cur in ("BTC", "USDC"):
                 try:
