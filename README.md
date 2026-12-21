@@ -3,7 +3,7 @@
 **Testnet only (fake money). One experiment, NOT proven. This is a separate bot from the Sunday/BTC one. Use a separate repo.**
 
 ## The rule
-Every 15 minutes the bot looks at the last finished candle of BTC, ETH and SOL (real-market prices):
+Every 15 minutes the bot looks at the last finished candle of BTC, ETH and SOL (real-market prices from Binance or Coinbase, see below):
 
 `drop score = (move of the last 4 hours) / (normal 15-minute volatility of the past 7 days x 4)`
 
@@ -49,6 +49,13 @@ GitHub's own schedule runs late, often by an hour or more, and this bot skips si
 - Schedule: custom, minutes 2,17,32,47, every hour, every day (timezone does not matter for this job). Turn on failure notifications.
 - Keep the GitHub schedule in `bot.yml` as a backup only if the repo is public (unlimited minutes). In a private repo remove the `schedule:` lines, otherwise you pay minutes twice.
 - The bot cannot double-enter, so extra runs are harmless.
+
+## Where the candles come from (changed Dec 21, 2026)
+Deribit's real site (www.deribit.com) is not reachable from GitHub's servers, so the first version could only see testnet candles and refused to trade ("real-market candles are unreachable"). Now the bot reads the 15-minute candles of the real market from, in this order: Binance public data (data-api.binance.vision, the same source as the backtest), Coinbase public candles, then Deribit's real site. Testnet candles are still never traded. No key is sent to any of these.
+- The `test` command shows which source worked per coin, and if one failed it lists the reason (for example `HTTP 451` or `HTTP 403`).
+- If ALL real sources are blocked the bot stays quiet and posts "real-market candles are unreachable" with the reasons.
+- If Binance works on one run and Coinbase on another, candle prices differ by a few hundredths of a percent. The drop score is a ratio, so signals are almost always the same.
+- Orders still go to Deribit TESTNET only. The "slip" column in `trades.csv` compares your testnet fill with the real-market candle, so it also includes the small price gap between testnet and the real market.
 
 ## Pass/fail rule (written Dec 2026, do not change it mid-test)
 Numbers are for $100 per trade on each of the 3 coins (BTC, ETH, SOL together); the bot's `TRADE_USD` scales them. Total = sum of `net_pnl_usd` in `trades.csv` (real testnet fills, fees included).
