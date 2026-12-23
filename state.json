@@ -1,6 +1,6 @@
 {
   "last_daily": "2026-12-23",
-  "last_shadow": "2026-12-23T19:17:28.045432+00:00",
+  "last_shadow": "2026-12-23T20:17:14.131261+00:00",
   "last_weekly": "2026-12-20",
   "shadow": {
     "seen": [],
@@ -12,7 +12,7 @@
         "source": "2026-12-21"
       },
       "closed": 0,
-      "last_checked": "2026-12-23T19:45:00+00:00",
+      "last_checked": "2026-12-23T20:00:00+00:00",
       "total_pnl": 0.0,
       "trade": null,
       "wins": 0
@@ -22,7 +22,7 @@
         "source": "2026-12-21"
       },
       "closed": 0,
-      "last_checked": "2026-12-23T19:45:00+00:00",
+      "last_checked": "2026-12-23T20:00:00+00:00",
       "total_pnl": 0.0,
       "trade": null,
       "wins": 0
@@ -32,7 +32,7 @@
         "source": "2026-12-21"
       },
       "closed": 0,
-      "last_checked": "2026-12-23T19:45:00+00:00",
+      "last_checked": "2026-12-23T20:00:00+00:00",
       "total_pnl": 0.0,
       "trade": null,
       "wins": 0
